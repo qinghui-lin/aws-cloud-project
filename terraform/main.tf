@@ -25,13 +25,13 @@ resource "tls_private_key" "ssh_key" {
 }
 
 resource "aws_key_pair" "deployer" {
-  key_name   = "pfe-deployer-key"
+  key_name   = "deployer-key"
   public_key = tls_private_key.ssh_key.public_key_openssh
 }
 
 resource "local_file" "private_key" {
   content         = tls_private_key.ssh_key.private_key_openssh
-  filename        = "${path.module}/aws-pfe-key.pem"
+  filename        = "${path.module}/aws-key.pem"
   file_permission = "0600"
 }
 
@@ -40,7 +40,7 @@ resource "aws_vpc" "main" {
   #checkov:skip=CKV2_AWS_11:VPC Flow Logs désactivés pour éviter les coûts CloudWatch/S3 hors Free Tier
   cidr_block           = "10.0.0.0/16"
   enable_dns_hostnames = true
-  tags                 = { Name = "pfe-vpc", Project = "DevSecOps" }
+  tags                 = { Name = "my-vpc", Project = "DevOps" }
 }
 
 resource "aws_default_security_group" "default" {
@@ -57,7 +57,7 @@ resource "aws_subnet" "public" {
   cidr_block              = "10.0.1.0/24"
   map_public_ip_on_launch = true
   availability_zone       = "eu-north-1a"
-  tags                    = { Name = "pfe-public-subnet" }
+  tags                    = { Name = "my-public-subnet" }
 }
 
 resource "aws_route_table" "public_rt" {
@@ -78,9 +78,9 @@ resource "aws_security_group" "web_sg" {
   #checkov:skip=CKV_AWS_24:Accès SSH requis depuis le runner/poste d'administration pour Ansible
   #checkov:skip=CKV_AWS_260:Port HTTP 80 ouvert au public pour exposer l'application web Nginx
   #checkov:skip=CKV_AWS_382:Trafic sortant requis pour les mises à jour apt et le téléchargement des images Docker
-  name        = "pfe-web-sg"
+  name        = "my-web-sg"
   vpc_id      = aws_vpc.main.id
-  description = "Security group for DevSecOps web server allowing SSH and HTTP"
+  description = "Security group for DevOps web server allowing SSH and HTTP"
 
   ingress {
     from_port   = 22
@@ -137,7 +137,7 @@ resource "aws_instance" "web" {
     http_tokens   = "required"
   }
 
-  tags = { Name = "PFE-WebServer", Project = "DevSecOps" }
+  tags = { Name = "WebServer", Project = "DevOps" }
 }
 
 # Affichage de l'IP publique à la fin
