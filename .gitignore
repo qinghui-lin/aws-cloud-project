@@ -1,13 +1,13 @@
-.keys/
+# Terraform
 **/.terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
-.terraform.lock.hcl
 
+#Ansible
 ansible/inventory.ini
-*.pem
-*.key
-*.pub
+
+# Python env
+.venv/
 
 README.md
