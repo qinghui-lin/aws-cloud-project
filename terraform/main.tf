@@ -19,8 +19,53 @@ resource "random_id" "bucket_suffix" {
 
 # Bucket S3 temporaire requis par le plugin Ansible aws_ssm
 resource "aws_s3_bucket" "ansible_ssm" {
+  #checkov:skip=CKV_AWS_18:Bucket éphémère Ansible SSM, pas de bucket de logs requis
+  #checkov:skip=CKV_AWS_144:Fichiers temporaires SSM sans besoin de replication inter-regions
+  #checkov:skip=CKV_AWS_145:Chiffrement SSE-S3 suffisant pour des scripts temporaires, KMS nécessite un abonnement
+  #checkov:skip=CKV2_AWS_62:Aucun traitement événementiel requis
   bucket        = "ansible-ssm-${random_id.bucket_suffix.hex}" # Suffixe random pour l'unicité du nom
   force_destroy = true # Permet à Terraform de supprimer le bucket même s'il reste un fichier
+}
+
+resource "aws_s3_bucket_public_access_block" "ansible_ssm" {
+  bucket = aws_s3_bucket.ansible_ssm.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "ansible_ssm" {
+  bucket = aws_s3_bucket.ansible_ssm.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "ansible_ssm" {
+  bucket     = aws_s3_bucket.ansible_ssm.id
+  depends_on = [aws_s3_bucket_versioning.ansible_ssm]
+
+  rule {
+    id     = "purge-temp-ssm-files"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = 1
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
 }
 
 # Rôle IAM de l'instance EC2
