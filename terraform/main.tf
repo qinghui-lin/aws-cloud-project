@@ -4,14 +4,6 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
-    tls = {
-      source  = "hashicorp/tls"
-      version = "~> 4.0"
-    }
-    local = {
-      source  = "hashicorp/local"
-      version = "~> 2.0"
-    }
   }
 }
 
@@ -19,23 +11,62 @@ provider "aws" {
   region = "eu-north-1"
 }
 
-# Génération de la paire de clés
-resource "tls_private_key" "ssh_key" {
-  algorithm = "ED25519"
+# === Session Systems Manager ===
+
+resource "random_id" "bucket_suffix" {
+  byte_length = 4
 }
 
-resource "aws_key_pair" "deployer" {
-  key_name   = "deployer-key"
-  public_key = tls_private_key.ssh_key.public_key_openssh
+# Bucket S3 temporaire requis par le plugin Ansible aws_ssm
+resource "aws_s3_bucket" "ansible_ssm" {
+  bucket        = "ansible-ssm-${random_id.bucket_suffix.hex}" # Suffixe random pour l'unicité du nom
+  force_destroy = true # Permet à Terraform de supprimer le bucket même s'il reste un fichier
 }
 
-resource "local_file" "private_key" {
-  content         = tls_private_key.ssh_key.private_key_openssh
-  filename        = "${path.module}/aws-key.pem"
-  file_permission = "0600"
+# Rôle IAM de l'instance EC2
+resource "aws_iam_role" "ec2_ssm_role" {
+  name = "ec2-ssm-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
 }
 
-# VPC et Réseau
+# Rattachement du rôle de l'instance EC2 à la politique existante pour Session Manager
+resource "aws_iam_role_policy_attachment" "ssm_core" {
+  role       = aws_iam_role.ec2_ssm_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# Nouvelle politique rattachée au rôle de l'instance EC2 :
+# autorisation minimale sur le bucket S3 temporaire d'Ansible
+resource "aws_iam_role_policy" "ssm_s3_access" {
+  name = "ssm-s3-transfer"
+  role = aws_iam_role.ec2_ssm_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
+      Resource = [aws_s3_bucket.ansible_ssm.arn, "${aws_s3_bucket.ansible_ssm.arn}/*"]
+    }]
+  })
+}
+
+# Profile IAM pour l'instance EC2
+resource "aws_iam_instance_profile" "ec2_ssm_profile" {
+  name = "ec2-ssm-profile"
+  role = aws_iam_role.ec2_ssm_role.name
+}
+
+# === VPC et Réseau ===
+
 resource "aws_vpc" "main" {
   #checkov:skip=CKV2_AWS_11:VPC Flow Logs désactivés pour éviter les coûts CloudWatch/S3 hors Free Tier
   cidr_block           = "10.0.0.0/16"
@@ -73,22 +104,14 @@ resource "aws_route_table_association" "public_assoc" {
   route_table_id = aws_route_table.public_rt.id
 }
 
-# Security Group (Ports 22 et 80 uniquement)
+# === Security Group (port 80) ===
+
 resource "aws_security_group" "web_sg" {
-  #checkov:skip=CKV_AWS_24:Accès SSH requis depuis le runner/poste d'administration pour Ansible
   #checkov:skip=CKV_AWS_260:Port HTTP 80 ouvert au public pour exposer l'application web Nginx
   #checkov:skip=CKV_AWS_382:Trafic sortant requis pour les mises à jour apt et le téléchargement des images Docker
   name        = "my-web-sg"
   vpc_id      = aws_vpc.main.id
   description = "Security group for DevOps web server allowing SSH and HTTP"
-
-  ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-    description = "Allow SSH inbound traffic for Ansible provisioning"
-  }
 
   ingress {
     from_port   = 80
@@ -107,7 +130,8 @@ resource "aws_security_group" "web_sg" {
   }
 }
 
-# Récupération automatique de la dernière AMI (Amazon Machine Image) Ubuntu 24.04
+# === AMI (Amazon Machine Image) Ubuntu 24.04 ===
+
 data "aws_ami" "ubuntu" {
   most_recent = true
   owners      = ["099720109477"] # Canonical
@@ -117,7 +141,8 @@ data "aws_ami" "ubuntu" {
   }
 }
 
-# Instance EC2 Free Tier
+# === Instance EC2 Free Tier ===
+
 resource "aws_instance" "web" {
   #checkov:skip=CKV_AWS_126:Detailed monitoring désactivé pour rester dans les limites du AWS Free Tier
   #checkov:skip=CKV2_AWS_41:Aucun rôle IAM requis car l'instance n'interagit pas avec d'autres services AWS
@@ -125,8 +150,8 @@ resource "aws_instance" "web" {
   instance_type          = "t3.micro"
   subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.web_sg.id]
-  key_name               = aws_key_pair.deployer.key_name
   ebs_optimized          = true
+  iam_instance_profile = aws_iam_instance_profile.ec2_ssm_profile.name
 
   root_block_device {
     encrypted = true
@@ -140,7 +165,15 @@ resource "aws_instance" "web" {
   tags = { Name = "WebServer", Project = "DevOps" }
 }
 
-# Affichage de l'IP publique à la fin
+# Affichage de l'IP publique du site
 output "server_public_ip" {
   value = aws_instance.web.public_ip
+}
+# Affichage de l'id de l'instance EC2
+output "instance_id" {
+  value = aws_instance.web.id
+# Affichage du nom du bucket S3 temporaire
+}
+output "ssm_bucket_name" {
+  value = aws_s3_bucket.ansible_ssm.bucket
 }

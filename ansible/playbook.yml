@@ -18,13 +18,12 @@
         state: started
         enabled: true
 
-    - name: Configuration du pare-feu UFW (SSH et HTTP uniquement)
+    - name: Configuration du pare-feu UFW (HTTP uniquement)
       community.general.ufw:
         rule: allow
         port: "{{ item }}"
         proto: tcp
       loop:
-        - "22"
         - "80"
 
     - name: Activer UFW
