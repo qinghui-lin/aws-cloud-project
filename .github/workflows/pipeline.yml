@@ -1,4 +1,4 @@
-name: DevSecOps IaC & Container Pipeline
+name: DevOps IaC & Container Pipeline
 
 on:
   push:

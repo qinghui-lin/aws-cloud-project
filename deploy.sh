@@ -4,7 +4,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TERRAFORM_DIR="${PROJECT_DIR}/terraform"
 ANSIBLE_DIR="${PROJECT_DIR}/ansible"
-KEY_PATH="${TERRAFORM_DIR}/aws-pfe-key.pem"
+KEY_PATH="${TERRAFORM_DIR}/aws-key.pem"
 
 usage() {
     echo "Usage: $0 {up|down|status}"
