@@ -1,14 +1,15 @@
 ---
-- name: Configuration et durcissement du serveur AWS
+- name: Déploiement du serveur web
   hosts: webservers
   become: true
 
   tasks:
-    - name: Mise à jour du cache apt et installation de Docker + UFW
+    - name: Mise à jour du cache apt, installation de Docker + UFW et curl
       ansible.builtin.apt:
         name:
           - docker.io
           - ufw
+          - curl
         state: present
         update_cache: true
 
@@ -18,30 +19,56 @@
         state: started
         enabled: true
 
-    - name: Configuration du pare-feu UFW (HTTP uniquement)
+    - name: Autoriser HTTP dans UFW
       community.general.ufw:
         rule: allow
-        port: "{{ item }}"
+        port: "80"
         proto: tcp
+
+    - name: Autoriser les réseaux internes K3s (Pods et Services) dans UFW
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ item }}"
       loop:
-        - "80"
+        - "10.42.0.0/16" # Pods
+        - "10.43.0.0/16" # Services
 
     - name: Activer UFW
       community.general.ufw:
         state: enabled
         policy: deny
 
-    - name: Copier les fichiers de l'application sur le serveur
+    - name: Installer K3s
+      ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Attendre que le nœud K3s soit prêt
+      ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=120s
+      changed_when: false
+
+    - name: Copier les fichiers de l'application
       ansible.builtin.copy:
         src: ../app/
         dest: /opt/webapp/
         mode: "0644"
         directory_mode: "0700"
 
-    - name: Construire l'image Docker sur le serveur
+    - name: Construire l'image Docker
       ansible.builtin.command: docker build -t webapp:latest /opt/webapp/
       changed_when: true
 
-    - name: Lancer le conteneur web
-      ansible.builtin.command: docker run -d --name webapp --restart always -p 80:8080 webapp:latest
+    - name: Importer l'image Docker dans le runtime containerd de K3s
+      ansible.builtin.shell: docker save webapp:latest | k3s ctr images import -
+      changed_when: true
+
+    - name: Copier les manifestes Kubernetes
+      ansible.builtin.copy:
+        src: ../k8s/
+        dest: /opt/k8s/
+        mode: "0644"
+        directory_mode: "0700"
+
+    - name: Appliquer les manifestes Kubernetes
+      ansible.builtin.command: k3s kubectl apply -f /opt/k8s/
       changed_when: true
