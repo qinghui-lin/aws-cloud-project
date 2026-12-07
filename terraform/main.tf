@@ -192,13 +192,15 @@ resource "aws_instance" "web" {
   #checkov:skip=CKV_AWS_126:Detailed monitoring désactivé pour rester dans les limites du AWS Free Tier
   #checkov:skip=CKV2_AWS_41:Aucun rôle IAM requis car l'instance n'interagit pas avec d'autres services AWS
   ami                    = data.aws_ami.ubuntu.id
-  instance_type          = "t3.micro"
+  instance_type          = "t3.small"
   subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.web_sg.id]
   ebs_optimized          = true
   iam_instance_profile = aws_iam_instance_profile.ec2_ssm_profile.name
 
   root_block_device {
+    volume_size = 20
+    volume_type = "gp3"
     encrypted = true
   }
 
