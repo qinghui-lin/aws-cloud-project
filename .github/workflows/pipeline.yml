@@ -2,7 +2,7 @@ name: DevOps IaC & Container Pipeline
 
 on:
   push:
-    branches: [ "main", "feat-cd" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -62,7 +62,7 @@ jobs:
   deploy-to-k3s:
     name: CD - Deploy Webapp to K3s via SSM
     needs: [terraform-security-check, config-and-script-scan]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feat-cd')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
