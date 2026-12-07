@@ -128,7 +128,7 @@ resource "aws_internet_gateway" "gw" {
 }
 
 resource "aws_subnet" "public" {
-  #checkov:skip=CKV_AWS_130:Attribution automatique d'IP publique requise pour l'accès SSH Ansible et l'exposition web
+  #checkov:skip=CKV_AWS_130:Attribution automatique d'IP publique à des fins de test
   vpc_id                  = aws_vpc.main.id
   cidr_block              = "10.0.1.0/24"
   map_public_ip_on_launch = true
@@ -156,7 +156,7 @@ resource "aws_security_group" "web_sg" {
   #checkov:skip=CKV_AWS_382:Trafic sortant requis pour les mises à jour apt et le téléchargement des images Docker
   name        = "my-web-sg"
   vpc_id      = aws_vpc.main.id
-  description = "Security group for DevOps web server allowing SSH and HTTP"
+  description = "Security group for DevOps web server allowing HTTP"
 
   ingress {
     from_port   = 80
@@ -190,7 +190,6 @@ data "aws_ami" "ubuntu" {
 
 resource "aws_instance" "web" {
   #checkov:skip=CKV_AWS_126:Detailed monitoring désactivé pour rester dans les limites du AWS Free Tier
-  #checkov:skip=CKV2_AWS_41:Aucun rôle IAM requis car l'instance n'interagit pas avec d'autres services AWS
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = "t3.small"
   subnet_id              = aws_subnet.public.id
@@ -219,8 +218,8 @@ output "server_public_ip" {
 # Affichage de l'id de l'instance EC2
 output "instance_id" {
   value = aws_instance.web.id
-# Affichage du nom du bucket S3 temporaire
 }
+# Affichage du nom du bucket S3 temporaire
 output "ssm_bucket_name" {
   value = aws_s3_bucket.ansible_ssm.bucket
 }
