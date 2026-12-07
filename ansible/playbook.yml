@@ -53,13 +53,16 @@
         dest: /opt/webapp/
         mode: "0644"
         directory_mode: "0700"
+      register: webapp_files
 
     - name: Construire l'image Docker
       ansible.builtin.command: docker build -t webapp:latest /opt/webapp/
+      when: webapp_files.changed
       changed_when: true
 
     - name: Importer l'image Docker dans le runtime containerd de K3s
       ansible.builtin.shell: docker save webapp:latest | k3s ctr images import -
+      when: webapp_files.changed
       changed_when: true
 
     - name: Copier les manifestes Kubernetes
@@ -71,4 +74,9 @@
 
     - name: Appliquer les manifestes Kubernetes
       ansible.builtin.command: k3s kubectl apply -f /opt/k8s/
+      changed_when: true
+
+    - name: Redémarrer le déploiement pour charger la dernière image webapp:latest
+      ansible.builtin.command: k3s kubectl rollout restart deployment/webapp
+      when: webapp_files.changed
       changed_when: true
