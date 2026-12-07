@@ -9,5 +9,3 @@ ansible/inventory.ini
 
 # Python env
 .venv/
-
-README.md
