@@ -4,12 +4,11 @@
   become: true
 
   tasks:
-    - name: Mise à jour du cache apt, installation de Docker + UFW et curl
+    - name: Mise à jour du cache apt, installation de Docker + UFW
       ansible.builtin.apt:
         name:
           - docker.io
           - ufw
-          - curl
         state: present
         update_cache: true
 
@@ -38,8 +37,14 @@
         state: enabled
         policy: deny
 
+    - name: Télécharger le script d'installation K3s
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /tmp/install_k3s.sh
+        mode: "0755"
+
     - name: Installer K3s
-      ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+      ansible.builtin.command: /tmp/install_k3s.sh
       args:
         creates: /usr/local/bin/k3s
 
@@ -53,17 +58,10 @@
         dest: /opt/webapp/
         mode: "0644"
         directory_mode: "0700"
-      register: webapp_files
-
-    - name: Construire l'image Docker
-      ansible.builtin.command: docker build -t webapp:latest /opt/webapp/
-      when: webapp_files.changed
-      changed_when: true
-
-    - name: Importer l'image Docker dans le runtime containerd de K3s
-      ansible.builtin.shell: docker save webapp:latest | k3s ctr images import -
-      when: webapp_files.changed
-      changed_when: true
+      notify:
+        - Construire l'image Docker
+        - Importer l'image Docker dans containerd
+        - Redémarrer le déploiement webapp
 
     - name: Copier les manifestes Kubernetes
       ansible.builtin.copy:
@@ -76,7 +74,17 @@
       ansible.builtin.command: k3s kubectl apply -f /opt/k8s/
       changed_when: true
 
-    - name: Redémarrer le déploiement pour charger la dernière image webapp:latest
+  handlers:
+    - name: Construire l'image Docker
+      ansible.builtin.command: docker build -t webapp:latest /opt/webapp/
+      changed_when: true
+
+    - name: Importer l'image Docker dans containerd
+      ansible.builtin.shell:
+        cmd: set -o pipefail && docker save webapp:latest | k3s ctr images import -
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Redémarrer le déploiement webapp
       ansible.builtin.command: k3s kubectl rollout restart deployment/webapp
-      when: webapp_files.changed
       changed_when: true
